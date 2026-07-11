@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>DQM GACHA MIX: ULTIMATE</title>
+    <style>
+        :root { --bg: #0a0b10; --panel: #161b22; --accent: #ffd700; --text: #e6edf3; --border: #30363d; }
+        body { background: var(--bg); color: var(--text); font-family: 'Courier New', monospace; margin: 0; padding: 20px; display: flex; justify-content: center; }
+        #app { width: 100%; max-width: 600px; }
+        .panel { display: none; background: var(--panel); padding: 20px; border-radius: 8px; border: 1px solid var(--border); }
+        .panel.active { display: block; }
+        .focusable { padding: 12px; margin: 5px 0; background: #21262d; border: 2px solid transparent; color: white; cursor: pointer; width: 100%; text-align: left; transition: 0.1s; }
+        .focused { border-color: var(--accent); background: #2f363d; outline: none; }
+        .battle-log { height: 180px; overflow-y: auto; background: #000; padding: 10px; font-size: 14px; border: 1px solid var(--border); }
+        .gold-tag { color: var(--accent); font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <header>
+        <h1>ULTIMATE DQM</h1>
+        <div id="status-bar">G: 1000 | チーム数: 0</div>
+    </header>
+
+    <div style="display:flex; gap:5px; margin-bottom:10px;">
+        <button class="focusable nav" onclick="Game.show('gacha')">ガチャ</button>
+        <button class="focusable nav" onclick="Game.show('ranch')">牧場</button>
+        <button class="focusable nav" onclick="Game.show('breed')">配合</button>
+        <button class="focusable nav" onclick="Game.show('battle')">闘技場</button>
+    </div>
+
+    <div id="gacha" class="panel active">
+        <h3>ガチャ酒場 (100G)</h3>
+        <button class="focusable" onclick="Game.gacha(1)">1回引く</button>
+        <button class="focusable" onclick="Game.gacha(10)">10連引く</button>
+    </div>
+
+    <div id="ranch" class="panel">
+        <h3>牧場 (モンスター一覧)</h3>
+        <div id="ranch-list"></div>
+    </div>
+
+    <div id="breed" class="panel">
+        <h3>配合所</h3>
+        <p>2体選んで配合 (親は消滅します)</p>
+        <div id="breed-list"></div>
+    </div>
+
+    <div id="battle" class="panel">
+        <h3>闘技場</h3>
+        <button class="focusable" onclick="Game.startBattle()">バトル開始</button>
+        <div id="battle-log" class="battle-log">待機中...</div>
+    </div>
+</div>
+
+<script>
+    // --- 1. データ定義 ---
+    const DB = {
+        monsters: [
+            {name:"スライム", hp:50, atk:10, rank:"C"},
+            {name:"ドラキー", hp:70, atk:15, rank:"B"},
+            {name:"キメラ", hp:120, atk:25, rank:"A"},
+            {name:"竜王", hp:500, atk:100, rank:"S"}
+        ]
+    };
+
+    // --- 2. ゲームエンジン ---
+    const Game = {
+        gold: 1000,
+        monsters: [],
+        breedingPool: [], // 配合用の一時選択リスト
+
+        init() {
+            const save = localStorage.getItem('dqm_save');
+            if(save) {
+                const data = JSON.parse(save);
+                this.gold = data.gold;
+                this.monsters = data.monsters;
+            }
+            this.updateUI();
+        },
+        save() {
+            localStorage.setItem('dqm_save', JSON.stringify({gold:this.gold, monsters:this.monsters}));
+        },
+        updateUI() {
+            document.getElementById('status-bar').innerText = `G: ${this.gold} | チーム数: ${this.monsters.length}`;
+            // 牧場描画
+            const rList = document.getElementById('ranch-list');
+            rList.innerHTML = this.monsters.map((m,i) => `<div class="focusable">${m.name} (HP:${m.hp})</div>`).join('');
+            // 配合描画
+            const bList = document.getElementById('breed-list');
+            bList.innerHTML = this.monsters.map((m,i) => `<button class="focusable" onclick="Game.selectForBreed(${i})">${m.name}</button>`).join('');
+            Input.rebind();
+        },
+        gacha(n) {
+            if(this.gold < n * 100) return alert("ゴールド不足！");
+            this.gold -= n * 100;
+            for(let i=0; i<n; i++) {
+                const m = DB.monsters[Math.floor(Math.random()*DB.monsters.length)];
+                this.monsters.push({...m, uid: Date.now() + i});
+            }
+            this.save(); this.updateUI();
+        },
+        selectForBreed(idx) {
+            this.breedingPool.push(this.monsters[idx]);
+            if(this.breedingPool.length >= 2) {
+                const parentA = this.breedingPool.shift();
+                const parentB = this.breedingPool.shift();
+                const newM = {name: "配合" + parentA.name[0], hp: (parentA.hp+parentB.hp)/2 + 20, atk: (parentA.atk+parentB.atk)/2 + 5, rank: "S"};
+                this.monsters = this.monsters.filter(m => m.uid !== parentA.uid && m.uid !== parentB.uid);
+                this.monsters.push({...newM, uid: Date.now()});
+                alert("配合成功！" + newM.name + "が生まれた！");
+                this.save(); this.updateUI();
+            } else {
+                alert("もう1体選んでください");
+            }
+        },
+        async startBattle() {
+            const log = document.getElementById('battle-log');
+            log.innerHTML = "戦闘開始！<br>";
+            for(let i=0; i<3; i++) {
+                await new Promise(r => setTimeout(r, 800));
+                log.innerHTML += `第${i+1}ターン: 攻撃！<br>`;
+            }
+            this.gold += 500;
+            this.save(); this.updateUI();
+            log.innerHTML += "勝利！500G獲得。";
+        },
+        show(id) {
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            Input.rebind();
+        }
+    };
+
+    // --- 3. 入力管理エンジン (Keyboard + Gamepad) ---
+    const Input = {
+        focusIdx: 0,
+        btns: [],
+        
+        rebind() { this.btns = Array.from(document.querySelectorAll('.focusable:not([style*="display: none"])')); this.focusIdx = 0; this.updateFocus(); },
+        updateFocus() {
+            this.btns.forEach((el, i) => i === this.focusIdx ? el.classList.add('focused') : el.classList.remove('focused'));
+            this.btns[this.focusIdx]?.scrollIntoView({block: 'center'});
+        },
+        handleInput(action) {
+            if(action === 'up') this.focusIdx = (this.focusIdx - 1 + this.btns.length) % this.btns.length;
+            if(action === 'down') this.focusIdx = (this.focusIdx + 1) % this.btns.length;
+            if(action === 'select') this.btns[this.focusIdx]?.click();
+            this.updateFocus();
+        }
+    };
+
+    // Keyboard
+    window.addEventListener('keydown', (e) => {
+        if(e.key === 'ArrowUp') Input.handleInput('up');
+        if(e.key === 'ArrowDown') Input.handleInput('down');
+        if(e.key === 'Enter') Input.handleInput('select');
+    });
+
+    // Gamepad Polling
+    let prevButtons = [];
+    function loop() {
+        const gp = navigator.getGamepads()[0];
+        if(gp) {
+            const buttons = gp.buttons.map(b => b.pressed);
+            if(buttons[12] && !prevButtons[12]) Input.handleInput('up'); // D-pad Up
+            if(buttons[13] && !prevButtons[13]) Input.handleInput('down'); // D-pad Down
+            if(buttons[0] && !prevButtons[0]) Input.handleInput('select'); // A/Cross
+            prevButtons = buttons;
+        }
+        requestAnimationFrame(loop);
+    }
+    
+    // Start
+    Game.init();
+    requestAnimationFrame(loop);
+</script>
+</body>
+</html>
